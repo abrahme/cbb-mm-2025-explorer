@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player value beyond plus-minus: college basketball explorer</title>
+<meta name="description" content="A possession-by-possession Bellman value of college basketball: what each player is worth in points, counting the state every possession leaves behind.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">Player value explorer</a>
+  <nav>
+    <a href="#/" data-nav="method">Method</a>
+    <a href="#/players" data-nav="players">Rankings</a>
+    <a href="#/space" data-nav="space">Player space</a>
+    <a href="#/games" data-nav="games">Game ledger</a>
+  </nav>
+  <span class="season muted" id="season"></span>
+</header>
+<main id="app"><p class="muted">Loading…</p></main>
+<div id="tip" class="tip" hidden></div>
+<script>window.CBB_STATIC = {base: "data/"};</script>
+<script src="app.js"></script>
+</body>
+</html>

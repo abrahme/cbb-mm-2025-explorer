@@ -1,0 +1,158 @@
+<div class="kicker">Method · <span data-fill="season"></span> NCAA Division I men's basketball</div>
+<h1>What a possession leaves behind: player value beyond plus-minus</h1>
+<p class="lede">Plus-minus regression adds up the points scored while a lineup is on the floor. It does not see the order things happened in. This model follows the game one possession at a time, puts a value on the situation each possession hands to the next, and credits players for both the points and the situation.</p>
+
+<p>A made basket is two points, and it also makes the opponent take the ball out of the net against a set defence. A missed shot is zero points, and it also gives the other team a rebound to run with. A live-ball turnover gives them a fast break. Those second effects are real points, they arrive one possession later, and they belong to the players who caused them. The model is fitted to <span data-fill="n_poss" data-fmt="int"></span> possessions from <span data-fill="n_games" data-fmt="int"></span> games.</p>
+
+<h2 id="why">What plus-minus regression leaves out</h2>
+<p>Regularised adjusted plus-minus (RAPM) takes each stint, the stretch of play between substitutions, records its net points per possession, and regresses that on who was on the floor. Every possession in the stint is pooled into one number. Three things are lost.</p>
+<ul>
+  <li><b>The order of events.</b> A stint is a chain: each possession starts from whatever the last one left. Pooling treats the possessions as interchangeable, so a steal that leads to a layup at the other end is one turnover for one team and two unrelated points for the other.</li>
+  <li><b>The game state.</b> How a possession started, the score and the clock all change what a team does with the ball. A pooled stint total has no place for them.</li>
+  <li><b>Who did what.</b> A possession can end many ways: a make, a miss, a block, a rebound at either end, a steal, a foul. RAPM gives all ten players the same share of the stint's result, whichever of them shot, rebounded or lost the ball.</li>
+</ul>
+<p>The approach here keeps all three. It models each possession as a sequence of chance events that depend on the players, links possessions through the state each one leaves, and solves the resulting Bellman equation, so every event has a value in points that includes what it sets up.</p>
+
+<h2 id="starts">How a possession starts decides what it is worth</h2>
+<p>Six ways of starting a possession are recorded. They are not worth the same. A possession that begins with a live-ball steal scores far more than one that begins by taking the ball out after the opponent scored, because it gets more shots at the rim and makes more of them.</p>
+<figure><div data-chart="startstates"></div>
+<figcaption>Points per possession by how the possession started, in games held out of the fit, next to what the model expected. "Value of the start" is the model's Bellman value of beginning there, in points, against a dead-ball start, averaged over the lineups that were on the floor.</figcaption></figure>
+<p>In the model the start changes three things: whether the possession ends in a shot, a turnover or free throws; where on the floor the shot comes from; and how often it goes in. The last two are court surfaces of their own, one per start state. Without them the model missed what a fast break is worth: an earlier fit that let the start change only the first of the three was surprised by 0.13 points, on average, every time a possession began with a live-ball steal.</p>
+
+<h2 id="endings">Every ending has two prices</h2>
+<p>The first price is the points. The second is the state the game is left in, which is the start of the opponent's possession, or of your own if you keep the ball.</p>
+<figure><div data-chart="endings"></div>
+<figcaption>Average over the season, for the team with the ball. "State left behind" is the Bellman value of the next possession's start, in points, measured against the most common case: the opponent taking the ball out after a made basket. A negative number means the opponent starts from something better than that.</figcaption></figure>
+<p>Read down the second column. A miss that the defence rebounds costs more than the missed points, because a defensive rebound is a better start for the opponent than a dead ball. A live-ball steal costs more again. An offensive rebound is worth nearly a whole new possession. None of this appears in a count of points per stint, and all of it is assigned to players here: the rebounder, the player who stole the ball, the player who lost it.</p>
+
+<h2 id="tree">The possession model</h2>
+<p>A possession is a short sequence of chance events. The model gives each one a probability that depends on the ten players on the floor.</p>
+<ul class="tree">
+  <li><b>Outcome</b>: a shot, a steal, a dead-ball turnover, or a trip to the line with no shot recorded
+    <ul>
+      <li><b>Shot</b>: who shoots and from where, drawn together from one distribution over 5 shooters × 400 court bins
+        <ul>
+          <li><b>Blocked?</b> Any of the five defenders can block it; their chances add.</li>
+          <li><b>Made?</b> The shooter's finishing at that spot, the lift his teammates give, the defenders' contest.</li>
+          <li><b>And-1?</b> then the free throw.</li>
+          <li><b>Missed</b>: the offence keeps the ball or not, and who got the rebound.</li>
+        </ul>
+      </li>
+      <li><b>Steal</b>: who took it, who lost it.</li>
+      <li><b>Turnover</b>: who lost it.</li>
+      <li><b>Free-throw trip</b>: who shoots, how many go in, and the rebound after a missed last one.</li>
+    </ul>
+  </li>
+</ul>
+<p>Every step also depends on how the possession started; the outcome depends as well on the score, the clock and home court.</p>
+<p>Each team also has a term of its own for every skill, shared by its whole roster. Given that choice, the fit puts how often a team's possessions end in a steal, a turnover or a trip to the line almost entirely at the team level: the spread between players in those six skills falls from 0.20–0.30 log-odds without team terms to about 0.01, while the team terms are 0.11–0.15. One season cannot tell a team's ball security from that of the players who handle the ball, so the model treats it as the team's. Who commits a turnover is still a player skill, and realized credit still charges it to him. Adding team terms brought the model's team ratings closer to an outside rating (correlation with the Simple Rating System 0.84 without them, <span data-fill="srs_corr" data-fmt="2"></span> with) and its forecasts of held-out games closer to the right spread (slope 1.23 without, <span data-fill="rapm.heldout.matchup.slope" data-fmt="2"></span> with). <b>A team's term is shared by the five players on the floor, so a player's skill value includes his share of his team's scheme and coaching.</b></p>
+<p>Every player has 21 scalar skills (how often he turns it over, his free-throw accuracy, his share of his team's shots, and so on) and seven court surfaces. Players are tied together by height, position and eight shared latent factors, so a player with little data is pulled toward players like him. The fit is variational (mean-field), on <span data-fill="train.steps" data-fmt="int"></span> minibatch steps, with one game in ten held out.</p>
+
+<h2 id="surfaces">Court surfaces and what they share</h2>
+<p>A court surface says how a player's effect changes with shot location: where he shoots from, how well he finishes there, where he pushes opponents' shots away from, how much he lowers their makes, where he blocks, where he rebounds at each end. Each is a smooth function over the half court, represented with 256 basis functions.</p>
+<p>Surfaces come in three families: offence, defence and rebounding. Within a family, every surface is the sum of a level (one of the scalar skills), a shared "where this player operates" field times a loading, and a field of its own:</p>
+<pre>surface(player, spot) = level(player) + κ · family field(player, spot) + own field(player, spot)</pre>
+<p>The loading κ is fitted, sign included, so the data decide how much a player's finishing map borrows from his shot map, or his block map from his deterrence map. A loading near zero means the two surfaces have nothing to say about each other.</p>
+<p>In this fit the loadings are small and the own fields of finishing, contest and defensive rebounding are nearly flat: beyond his overall level, where a player finishes or rebounds well tells little that his shot map does not. The loadings were as small in a fit without team terms, and refitting that version with sharing switched off changed the held-out fit by <span data-fill="sharing_ablation.bits" data-fmt="0"></span> bits in total over <span data-fill="sharing_ablation.n" data-fmt="int"></span> held-out events, which is nothing. On simulated data the method recovers strong loadings and shrinks weak ones toward zero, so small true sharing cannot be ruled out.</p>
+<figure><div data-chart="scales"></div>
+<figcaption>Fitted amplitudes are standard deviations in log-odds; lengthscales are in court half-widths (1 = 25 ft) and are confined to 0.2–0.6, the range the basis reproduces to within 3% of the prior variance. Lengthscales at or near 0.2 are at the limit: the data would support finer detail than about 5 ft.</figcaption></figure>
+
+<h2 id="value">From possessions to value</h2>
+<p>Fix the ten players on the floor. The game then moves between twelve states: which side has the ball, and which of the six ways the possession started. The possession model gives the chance of moving from each state to each other state and the points expected on the way, with the shooter and shot location summed out exactly. That is a small Markov chain, and its Bellman equation has an exact solution:</p>
+<pre>h(s) + ρ = r(s) + Σ P(s′ | s) · h(s′)</pre>
+<p>ρ is the matchup's net points per possession if it played on indefinitely. h(s) is the worth of being in state s over and above that rate. The tables above are these h values averaged over the season's lineups; each matchup has its own, so a steal is worth more to a team that runs well against one that defends the break badly.</p>
+
+<h3>Skill value, and its two sources</h3>
+<p>ρ is a smooth function of the ten players' skills and surfaces. Move all ten in a straight line from replacement level to who they actually are, and add up each player's contribution to the change in ρ along the way (the Aumann–Shapley value, computed by path-integrated gradients). The shares add up to the matchup's value over an all-replacement matchup exactly; the largest gap over all <span data-fill="checks.n_matchups" data-fmt="int"></span> matchups is <span data-fill="checks.skill_efficiency_max_abs_gap" data-fmt="exp"></span> points per possession.</p>
+<p>Each share then splits in two, exactly, by an identity of the Bellman equation:</p>
+<pre>change in ρ = π · (change in r)  +  π · (change in P) · h</pre>
+<p>where π is how often the game is in each state. The first term is <b>points on the possession</b>: how much a player raises the points his team scores, or lowers the points it allows, on the possession itself. The second is <b>the state left behind</b>: how much he changes where the game goes next, priced by h. A rebounder's value is almost all of the second kind. A finisher's is mostly the first, with a part of the second, because a make hands the opponent a dead ball. Plus-minus regression cannot tell these apart.</p>
+<figure><div data-chart="split"></div>
+<figcaption>Where skill value comes from, stage by stage: the average size of each part per player, in points per 100 possessions, over players with at least 1,500 possessions. Across all stages, <span data-fill="value_split.share_state" data-fmt="pct"></span> of the value moves through the state left behind.</figcaption></figure>
+<p>Replacement level is the average of the <span data-fill="replacement.pool" data-fmt="int"></span> players who were outside their team's top eight in possessions played but still played at least 100, taken separately for guards, forwards and centers.</p>
+
+<h3>Realized credit</h3>
+<p>Skill value is what the model expects. Realized credit is what happened. Within a possession, track the expected value of "points scored plus the worth of the next state" as each event is revealed: the outcome, who shot and from where, whether it was blocked, whether it went in, what happened after. Every reveal moves that number, and each move is a temporal-difference error. It is credited in full to the offence and debited in full to the defence, and within each side to the player the play-by-play names for that event (the shooter, the passer on an assisted basket, the blocker, the rebounder, the player who stole it or lost it), or split five ways when it names nobody. Over one season this is mostly the bounce of the ball, so read it beside the skill value, not in its place.</p>
+
+<h3>The ledger</h3>
+<p>For every game the pieces add up to the final margin exactly:</p>
+<pre>margin = skill + system + game state + realized + boundary</pre>
+<p>Skill is the players against replacement; system is the same matchup with all ten at replacement level, which leaves home court and the position mix (each team's own term is counted in its players' skill, and the conference effects are near zero); game state is the effect of how possessions started, the score and the clock; realized is the sum of the per-possession surprises; boundary is the value carried across substitutions. The largest per-game error is <span data-fill="checks.ledger_game_max_abs_residual" data-fmt="exp"></span> points. See the <a href="#/games">game ledger</a>.</p>
+
+<h2 id="winprob">The whole game: win probability</h2>
+<p>The values above are in points and treat a matchup as if it played on forever. The same possession model also chains through a whole game. Add the score margin and the time left to the state, let the value be the probability of winning, and solve the Bellman equation backward from the final horn. Every possession then has a win probability before it and after it, and the change is credited through the same tree to the same players. Over a game the pieces add up to the result exactly: the win probability at the tip, plus what the lineups on the floor were expected to add, plus the surprises, equals 1 for a win and 0 for a loss (largest error <span data-fill="wp.ledger_game_max_abs_residual" data-fmt="exp"></span>).</p>
+
+<h3>One steal, carried forward</h3>
+<p>Does a steal on the first possession of a game affect what comes after? In two ways. Take a possession that starts with a live-ball steal where it would otherwise have started after a dead-ball turnover.</p>
+<figure><div data-chart="carry"></div>
+<figcaption>Expected net points for the team that made the steal in each possession that follows, against the same possessions after a dead-ball turnover, for the season-average matchup.</figcaption></figure>
+<p>In expected points, nearly all of the effect lands on the possession the steal starts: the fast break. The later terms alternate in sign and fade, because scoring more on one possession hands the opponent a dead ball on the next, and after a few exchanges the game no longer remembers how the sequence began. Their sum is the Bellman value of the steal.</p>
+<p>The points themselves do not fade. They stay on the scoreboard, so in win probability the steal counts until the final horn, and how much it counts depends on when it happens:</p>
+<figure><div data-chart="moments"></div>
+<figcaption>Change in win probability, in percentage points, from getting the first outcome instead of the second, at different moments of a game between season-average teams. "Win prob." is for a team starting a possession from a dead ball at that moment.</figcaption></figure>
+<p>This is why the two ledgers answer different questions. Win probability says what decided a game: the same play is worth many times more in a tied game late than at the tip, and almost nothing in a blowout. The points values say how good a player is, because a player does not choose the moments his plays come in. Rank by skill value; use wins added to read a game or a season as it happened.</p>
+
+<h3>Does the chain call games in progress?</h3>
+<p>At the start of every possession of the held-out games, the chain gives a win probability from the score, the clock, who has the ball, how the possession started and who is on the floor. Three simpler forecasts are given the same games: score, clock and home court alone; the same plus each team's strength from plus-minus regression; and the same plus strength from this model's matchup values, without the chain.</p>
+<figure><div data-chart="ingame"></div>
+<figcaption>Log loss on <span data-fill="wp.in_game_test.n_possessions" data-fmt="int"></span> possession starts in <span data-fill="wp.in_game_test.n_games" data-fmt="int"></span> held-out games; lower is better. Each of the three simpler forecasts has one spread parameter, set to its best value on these same games, which favours them. Team strengths in all rows use the lineups that actually played.</figcaption></figure>
+<p>The chain has the lowest log loss in every part of the game: <span data-fill="wp.in_game_test.models.chain.all.logloss" data-fmt="3"></span> overall, against <span data-fill="wp.in_game_test.models.rapm.all.logloss" data-fmt="3"></span> for score, clock and plus-minus strength. The edge does not come from rating the teams better. On strength alone, this model's matchup values do a little worse than plus-minus regression (<span data-fill="wp.in_game_test.models.bellman_strength.all.logloss" data-fmt="3"></span>). It comes from the state, which the simpler forecasts do not use: who has the ball, how the possession started, and what each kind of start is worth. That is the order of events that plus-minus regression pools away. In the first half, when the score says least, the chain scores <span data-fill="wp.in_game_test.models.chain.first_half.logloss" data-fmt="3"></span> against <span data-fill="wp.in_game_test.models.rapm.first_half.logloss" data-fmt="3"></span>. In the last minute, where much of the advantage is simply knowing who has the ball, it scores <span data-fill="wp.in_game_test.models.chain.last_minute.logloss" data-fmt="3"></span> against <span data-fill="wp.in_game_test.models.rapm.last_minute.logloss" data-fmt="3"></span>.</p>
+<figure><div data-chart="reliability"></div>
+<figcaption>Held-out possession starts sorted by the chain's win probability and cut into tenths, against how often that team went on to win.</figcaption></figure>
+
+<h2 id="momentum">Is there momentum beyond this?</h2>
+<p>Everything above is momentum of one kind: an event changes the state, and the state changes what happens next. The other kind is the hot hand: a team on a run playing better than its lineup, the score, the clock and the start of the possession predict. If the model's state is enough, the surprise on a possession cannot be predicted from what came before it.</p>
+<p>The test uses a run variable for the team with the ball: its net points on recent possessions, each older possession counting for a fraction λ of the one after it, reset at the start of each half. The question is how many extra points per possession go with each point of run, in games held out of the fit.</p>
+<figure><div data-chart="momentum"></div>
+<figcaption>Slope of points scored on the run variable ("before the model") and of points scored minus points expected ("after the model"), ± one standard error clustered by game. "Typical run" is the standard deviation of the run variable.</figcaption></figure>
+<p>Before the model, momentum looks real: a team that scored on its last possession scores <span data-fill="momentum.overall.0.raw" data-fmt="3"></span> more points on this one per point it scored. Much of that is simply that good lineups keep scoring, and some is the short cascade through start states described above. Once the model knows who is on the floor, how the possession started, the score and the clock, what is left is <span data-fill="momentum.overall.0.after_model" data-fmt="3"></span> ± <span data-fill="momentum.overall.0.after_model_se" data-fmt="3"></span>, and no decay rate λ finds more than about two standard errors. As far as one season can tell, the momentum in college basketball is the momentum the state already carries.</p>
+<figure><div data-chart="momentum-states"></div>
+<figcaption>The same slope after the model, separately by how the possession started. A decay that differed by start state would show up here as slopes that differ. Possessions at the start of a period are left out, because the run is reset there.</figcaption></figure>
+<p>Two start states show a leftover of about two standard errors, in opposite directions. Possessions that begin with a live-ball steal score a little more after a run: perhaps a team that is rolling finishes its fast breaks better. With five start states tested, one result that size is what chance alone often produces, so it is a lead for a second season of data, not a finding.</p>
+<p>Possessions that begin with an offensive rebound score a little less after a run, and that one has a plain cause. In the model, an offensive rebound of a missed free throw starts the same state as an offensive rebound of a missed shot. On the floor it does not: the defence is already set and there is rarely a putback. In held-out games the <span data-fill="momentum.oreb_split.after_free_throw.n" data-fmt="int"></span> possessions that began with a free-throw rebound (<span data-fill="momentum.oreb_split.share_after_free_throw" data-fmt="pct"></span> of offensive-rebound starts) scored <span data-fill="momentum.oreb_split.after_free_throw.actual" data-fmt="2"></span> points on average, against the <span data-fill="momentum.oreb_split.after_free_throw.expected" data-fmt="2"></span> the model expected. Those after a missed shot scored <span data-fill="momentum.oreb_split.after_shot.actual" data-fmt="2"></span> against <span data-fill="momentum.oreb_split.after_shot.expected" data-fmt="2"></span>. The trip to the line before a free-throw rebound usually put points on the board, so a run predicts the shortfall. That is a missing start state, not momentum, and it is listed with the limits below.</p>
+
+<h2 id="checks">Checks</h2>
+<h3>Does each part of the model predict games it has not seen?</h3>
+<figure><div data-chart="heldout"></div>
+<figcaption>Held-out log-likelihood per observation, in bits, against a baseline that knows only league rates (or picks one of the five players at random). "Of which players" is the part lost if every player is made average. A last column, where shown, is the difference from another fit on the same data, in thousandths of a bit.</figcaption></figure>
+
+<h3>Are expected points right on average?</h3>
+<figure><div data-chart="calibration"></div>
+<figcaption>Held-out possessions sorted by the points the model expected and cut into tenths. Dots on the dashed line mean the expectation is right at every level; a steeper pattern means the expectations are too close together.</figcaption></figure>
+
+<h3>How does it compare with plus-minus regression?</h3>
+<p>RAPM was fitted to the same training games, with its penalty chosen by cross-validation. Both methods were then asked for the expected margin of each held-out game, given the lineups that actually played.</p>
+<figure><div data-chart="rapm-heldout"></div>
+<figcaption><span data-fill="rapm.heldout_games" data-fmt="int"></span> held-out games; the standard deviation of their margins is <span data-fill="rapm.heldout.margin_sd" data-fmt="1"></span> points. Slope is the slope of actual on expected margin: 1 is ideal, and above 1 means the expected margins are too close together.</figcaption></figure>
+<figure><div data-chart="rapm"></div>
+<figcaption>Each player's skill value against his RAPM, both in points per 100 possessions on the floor (correlation <span data-fill="rapm.player_corr" data-fmt="2"></span>). The two agree on direction and disagree on many players; RAPM has no way to say why a player rates where he does.</figcaption></figure>
+
+<h3>Do the matchup values agree with an outside rating?</h3>
+<figure><div data-chart="srs"></div>
+<figcaption>Each team's possession-weighted ρ against its Simple Rating System score, which uses only final scores and schedule. Correlation <span data-fill="srs_corr" data-fmt="3"></span>.</figcaption></figure>
+
+<h2 id="limits">What this cannot tell you</h2>
+<ul>
+  <li><b>Skill value includes team context.</b> Each team's own term is shared by the five on the floor, and it carries most of what decides how often a team turns the ball over or gets to the line. A player on a well-coached team gets part of the credit for the scheme, and the reverse.</li>
+  <li><b>Plus-minus regression still rates lineups a little better.</b> Asked only for the final margin of a held-out game from the lineups that played, RAPM correlates <span data-fill="rapm.heldout.rapm.corr" data-fmt="2"></span> with the result and the matchup values <span data-fill="rapm.heldout.matchup.corr" data-fmt="2"></span>. The fit shrinks weakly identified effects hard, so rankings are more trustworthy than the size of the gaps.</li>
+  <li><b>A rebound of a missed free throw is treated like a rebound of a missed shot.</b> It is a worse start (<span data-fill="momentum.oreb_split.after_free_throw.actual" data-fmt="2"></span> points per possession in held-out games, against <span data-fill="momentum.oreb_split.after_free_throw.expected" data-fmt="2"></span> expected), so the value of an offensive rebound at the line is overstated. A seventh start state would fix it.</li>
+  <li><b>Individual defence is weakly identified.</b> The play-by-play names a defender only on blocks, steals, rebounds and some fouls. Everything else a defender does is inferred from which five were on the floor, so teammates who always play together are hard to tell apart on defence.</li>
+  <li><b>Passing is only seen on made shots.</b> An assist is recorded when the shot goes in, so the model cannot learn who creates good shots that miss. A passer's effect on teammates' finishing is estimated from lineups ("teammate lift"); the assist itself only moves realized credit.</li>
+  <li><b>Fouled misses carry no location.</b> A shooting foul on a missed shot appears as a free-throw trip with no shot recorded, so foul drawing is a scalar skill, not a court surface.</li>
+  <li><b>Offensive fouls are attributed to the defence</b> in the source data, which misplaces a small share of possessions.</li>
+  <li><b>Matchups are treated as if they went on forever.</b> The value of a state ignores the end of the half and the next substitution; the ledger's boundary term is what that costs.</li>
+  <li><b>Skill value is causal inside the model.</b> It answers "what would the model's expected margin be with a replacement in his place", and is only as good as the model's account of who was on the floor with whom.</li>
+</ul>
+
+<h2 id="history">What changed from the earlier version</h2>
+<p>This replaces an earlier model and credit scheme in the same repository. An audit found that the earlier fit could not be trusted, for four main reasons.</p>
+<ul>
+  <li><b>The surface priors did nothing.</b> Scales were found by joint optimisation, which inflates every scale and shrinks its weights no matter what the data say; lengthscales ended up below what the 49-function basis could represent.</li>
+  <li><b>Sharing between surfaces failed both ways.</b> Two surfaces collapsed onto their parent exactly; four ignored it.</li>
+  <li><b>Several likelihood terms were wrong.</b> Better shot-blockers lowered the block probability; "was assisted" was used to predict the make although assists exist only on makes; every offensive rebound was fitted as if the first-listed player got it.</li>
+  <li><b>Credit was not in points.</b> It was a normalised gradient that did not add up to anything, computed on a value function that disagreed with the fitted model.</li>
+</ul>
+<p>The full list, with the evidence for each item, is kept with the code, which is not public.</p>
+
+<h2 id="data">Data</h2>
+<p>Play-by-play, lineups, rosters and final scores for the <span data-fill="season"></span> season come from <a href="https://collegebasketballdata.com">CollegeBasketballData.com</a>. Team ratings for the comparison above are its Simple Rating System. The possessions were rebuilt from the play-by-play for this project; <span data-fill="n_players" data-fmt="int"></span> players appear, and profiles are shown for the <span data-fill="n_player_files" data-fmt="int"></span> with at least <span data-fill="min_poss_file" data-fmt="int"></span> possessions on the floor.</p>
